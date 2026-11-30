@@ -17,9 +17,7 @@ let activeJumpPage = null;
 let hotspotsPromise;
 
 const defaultHotspotStyle = {
-    visible: false,
-    border: "2px dashed #ff3c3c",
-    background: "rgba(255, 0, 0, 0.15)"
+    visible: false
 };
 let hotspotStyle = defaultHotspotStyle;
 
@@ -251,13 +249,12 @@ function createHotspots(pageDiv, number) {
         const zone = document.createElement("button");
         zone.type = "button";
         zone.className = "hotspot";
+        zone.classList.toggle("hotspot-visible", hotspotStyle.visible);
         zone.setAttribute("aria-label", `Reproducir audio: ${hotspot.id.replaceAll("-", " ")}`);
         zone.style.left = `${hotspot.x * 100}%`;
         zone.style.top = `${hotspot.y * 100}%`;
         zone.style.width = `${hotspot.width * 100}%`;
         zone.style.height = `${hotspot.height * 100}%`;
-        zone.style.border = hotspotStyle.visible ? hotspotStyle.border : "none";
-        zone.style.background = hotspotStyle.visible ? hotspotStyle.background : "transparent";
         zone.addEventListener("click", () => audioPlayer.play(hotspot.audio));
         pageDiv.appendChild(zone);
     }

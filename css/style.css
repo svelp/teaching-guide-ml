@@ -57,7 +57,43 @@ main { width: min(100%, 1000px); margin: 28px auto; padding: 0 20px; }
 .document-status[hidden] { display: none; }
 .page { position: relative; width: 100%; margin-bottom: 28px; background: white; overflow: hidden; box-shadow: 0 4px 20px #172c4312; scroll-margin-top: 12px; }
 canvas { display: block; width: 100%; height: auto; }
-.hotspot { position: absolute; padding: 0; border-radius: 4px; cursor: pointer; }
+.hotspot {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+.hotspot-visible::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 12px;
+    background: rgba(23, 44, 67, 0.22);
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.9), 0 2px 8px rgba(23, 44, 67, 0.28);
+    opacity: 0;
+    pointer-events: none;
+}
+.hotspot-visible:hover::before { opacity: 1; }
+.hotspot-visible::after {
+    content: "¡Toca y escucha!";
+    position: relative;
+    max-width: 90%;
+    padding: 4px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 1px 5px rgba(23, 44, 67, 0.32);
+    font-size: clamp(.55rem, 1.1vw, .75rem);
+    font-weight: 700;
+    line-height: 1.15;
+    text-align: center;
+    color: #172c43;
+    opacity: 0;
+    pointer-events: none;
+}
+.hotspot-visible:hover::after { opacity: 1; }
 .hotspot:focus-visible { outline-offset: -4px; }
 .page-loader { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 22px; background: #f9fbfd; color: var(--secondary); }
 .spinner { width: 30px; height: 30px; border: 3px solid #dde6ef; border-top-color: var(--primary); border-radius: 50%; }
