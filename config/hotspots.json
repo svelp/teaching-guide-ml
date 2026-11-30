@@ -446,6 +446,45 @@
                     "audio": "../config/audio/slap.mp3"
                 }
             ]
+        },
+        {
+            "page": 34,
+            "hotspots": [
+                {
+                    "id": "sound-1",
+                    "x": 0.58,
+                    "y": 0.57,
+                    "width": 0.35,
+                    "height": 0.05,
+                    "audio": "../config/audio/sound-1.mp3"
+                }
+            ]
+        },
+        {
+            "page": 36,
+            "hotspots": [
+                {
+                    "id": "sound-2",
+                    "x": 0.55,
+                    "y": 0.10,
+                    "width": 0.35,
+                    "height": 0.05,
+                    "audio": "../config/audio/sound-2.mp3"
+                }
+            ]
+        },
+        {
+            "page": 52,
+            "hotspots": [
+                {
+                    "id": "sound-3",
+                    "x": 0.05,
+                    "y": 0.36,
+                    "width": 0.43,
+                    "height": 0.07,
+                    "audio": "../config/audio/sound-3.mp3"
+                }
+            ]
         }
     ]
 }
