@@ -1,279 +1,285 @@
-pdfjsLib.GlobalWorkerOptions.workerSrc =
-    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-
 const pdfUrl = "../config/guide.pdf";
-const pdfRequestUrl = `${pdfUrl}?v=${Date.now()}`;
+const pdfJsBase = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
 const container = document.getElementById("pdf-content");
+const documentStatus = document.getElementById("document-status");
 const pageJumpForm = document.getElementById("page-jump-form");
 const pageJumpInput = document.getElementById("page-jump-input");
 const pageJumpStatus = document.getElementById("page-jump-status");
-const renderScale = 1;
-
-let hotspotsConfig = null;
+const maxCachedPages = 6;
+const maxCanvasPixels = 3_000_000;
+const nearbyPages = new Set();
+const renderedPages = new Map();
+const pendingPages = new Map();
+const hotspotsByPage = new Map();
 let pdfDocument = null;
-let pageObserver = null;
-let renderQueue = Promise.resolve();
+let renderingPage = null;
 let activeJumpPage = null;
-const renderedPages = new Set();
-const renderingPages = new Set();
+let hotspotsPromise;
 
 const defaultHotspotStyle = {
     visible: false,
     border: "2px dashed #ff3c3c",
     background: "rgba(255, 0, 0, 0.15)"
 };
+let hotspotStyle = defaultHotspotStyle;
 
 const audioPlayer = {
-
     current: null,
-
     play(src) {
-        if (this.current) {
-            this.current.onended = null;
-            this.current.pause();
-            this.current.currentTime = 0;
-        }
-
-        const nextAudio = new Audio(src);
-        this.current = nextAudio;
-
-        nextAudio.play().catch(err => {
-            if (err?.name === "AbortError") return;
-            console.error("Error playing audio:", err);
-        });
-
-        nextAudio.onended = () => {
-            if (this.current === nextAudio) {
-                this.current = null;
+        this.stop();
+        const audio = new Audio(src);
+        this.current = audio;
+        audio.onended = () => { if (this.current === audio) this.current = null; };
+        audio.play().catch(error => {
+            if (error?.name !== "AbortError") {
+                console.error("Error playing audio:", error);
+                setPageJumpStatus("No se pudo reproducir el audio. Inténtalo de nuevo.", "is-error");
             }
-        };
+        });
     },
-
     stop() {
         if (!this.current) return;
         this.current.onended = null;
         this.current.pause();
         this.current.currentTime = 0;
         this.current = null;
-    },
-
-    setVolume(volume) {
-        if (this.current) {
-            this.current.volume = volume;
-        }
     }
-
 };
 
 async function loadHotspots() {
-    const response = await fetch("../config/hotspots.json");
-    hotspotsConfig = await response.json();
+    try {
+        const response = await fetch("../config/hotspots.json");
+        if (!response.ok) throw new Error(`Hotspots: HTTP ${response.status}`);
+        const config = await response.json();
+        hotspotStyle = { ...defaultHotspotStyle, ...config.hotspotStyle };
+        for (const page of config.pages) hotspotsByPage.set(page.page, page.hotspots);
+    } catch (error) {
+        console.error("Error loading audio zones:", error);
+        documentStatus.hidden = false;
+        documentStatus.textContent = "La guía está disponible, pero no se pudieron cargar las zonas de audio. Recarga la página para reintentarlo.";
+    }
+}
+
+function createLoader(pageDiv) {
+    const loader = document.createElement("div");
+    loader.className = "page-loader";
+    loader.innerHTML = '<div class="spinner" aria-hidden="true"></div>' +
+        `<span class="sr-only">Cargando página ${pageDiv.dataset.pageNumber}</span>`;
+    pageDiv.appendChild(loader);
+    return loader;
 }
 
 async function renderPDF() {
-    await loadHotspots();
-    pdfDocument = await pdfjsLib.getDocument(pdfRequestUrl).promise;
-    const pageFragments = document.createDocumentFragment();
+    if (!window.pdfjsLib) throw new Error("No se pudo cargar PDF.js.");
+    pdfjsLib.GlobalWorkerOptions.workerSrc = `${pdfJsBase}pdf.worker.min.js`;
+    // A stable URL permits HTTP caching. Range support must also be enabled on the server.
+    pdfDocument = await pdfjsLib.getDocument({
+        url: pdfUrl,
+        disableAutoFetch: true,
+        disableStream: true,
+        rangeChunkSize: 262144,
+        cMapUrl: `${pdfJsBase}cmaps/`,
+        cMapPacked: true,
+        standardFontDataUrl: `${pdfJsBase}standard_fonts/`
+    }).promise;
     const firstPage = await pdfDocument.getPage(1);
-    const firstViewport = firstPage.getViewport({
-        scale: renderScale
-    });
-    const pageAspectRatio = `${firstViewport.width}/${firstViewport.height}`;
-    firstPage.cleanup();
-
-    for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber++) {
+    const viewport = firstPage.getViewport({ scale: 1 });
+    const fragment = document.createDocumentFragment();
+    for (let number = 1; number <= pdfDocument.numPages; number++) {
         const pageDiv = document.createElement("div");
         pageDiv.className = "page";
-        pageDiv.dataset.pageNumber = String(pageNumber);
-        pageDiv.style.aspectRatio = pageAspectRatio;
-
-        const loader = document.createElement("div");
-        loader.className = "page-loader";
-        loader.innerHTML = '<div class="spinner" aria-hidden="true"></div>' +
-            `<span class="sr-only">Cargando página ${pageNumber}</span>`;
-
-        pageDiv.appendChild(loader);
-        pageFragments.appendChild(pageDiv);
+        pageDiv.dataset.pageNumber = String(number);
+        pageDiv.style.aspectRatio = `${viewport.width}/${viewport.height}`;
+        pageDiv.setAttribute("aria-label", `Página ${number}`);
+        pageDiv.setAttribute("aria-busy", "true");
+        createLoader(pageDiv);
+        fragment.appendChild(pageDiv);
     }
-
-    container.appendChild(pageFragments);
-
-    if (!pageObserver) {
-        pageObserver = new IntersectionObserver(entries => {
-            entries.forEach(entry => {
-                if (entry.isIntersecting) {
-                    const pageNumber = Number(entry.target.dataset.pageNumber);
-                    queuePageRender(pageNumber, entry.target);
-                }
-            });
-        }, {
-            root: null,
-            rootMargin: "1000px 0px",
-            threshold: 0.01
-        });
-    }
-
-    Array.from(container.querySelectorAll(".page")).forEach(pageDiv => {
-        pageObserver.observe(pageDiv);
-    });
-
+    container.appendChild(fragment);
+    documentStatus.hidden = true;
+    hotspotsPromise = loadHotspots();
+    const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+            const number = Number(entry.target.dataset.pageNumber);
+            if (entry.isIntersecting) {
+                nearbyPages.add(number);
+                queuePageRender(number);
+            } else {
+                nearbyPages.delete(number);
+                pendingPages.delete(number);
+            }
+        }
+        trimPageCache();
+    }, { rootMargin: "500px 0px", threshold: 0 });
+    for (const pageDiv of container.children) observer.observe(pageDiv);
     setupPageJumpSelector(pdfDocument.numPages);
 }
 
-function setupPageJumpSelector(totalPages) {
-    if (!pageJumpForm || !pageJumpInput || !pageJumpStatus) {
-        return;
-    }
-
-    const pageJumpButton = pageJumpForm.querySelector("button[type='submit']");
-    if (!pageJumpButton) {
-        return;
-    }
-
-    pageJumpInput.max = String(totalPages);
-    pageJumpInput.disabled = false;
-    pageJumpButton.disabled = false;
-    pageJumpStatus.textContent = `Escribe una página entre 1 y ${totalPages}.`;
-    pageJumpStatus.className = "page-jump-status";
-
-    pageJumpForm.addEventListener("submit", event => {
-        event.preventDefault();
-        const pageNumber = Number.parseInt(pageJumpInput.value, 10);
-        jumpToPage(pageNumber);
-    });
-}
-
 function setPageJumpStatus(message, tone = "") {
-    if (!pageJumpStatus) {
-        return;
-    }
-
     pageJumpStatus.textContent = message;
     pageJumpStatus.className = tone ? `page-jump-status ${tone}` : "page-jump-status";
 }
 
-function getPageElement(pageNumber) {
-    return container.querySelector(`.page[data-page-number="${pageNumber}"]`);
+function setupPageJumpSelector(total) {
+    pageJumpInput.max = String(total);
+    pageJumpInput.disabled = false;
+    pageJumpForm.querySelector("button").disabled = false;
+    setPageJumpStatus(`${total} páginas · Elige por dónde continuar.`);
+    pageJumpForm.addEventListener("submit", event => {
+        event.preventDefault();
+        jumpToPage(Number(pageJumpInput.value));
+    });
 }
 
-function updatePageJumpFeedback(pageNumber) {
-    if (!pageJumpStatus || !pdfDocument) {
-        return;
-    }
+function getPageElement(number) { return container.children[number - 1]; }
 
-    if (renderedPages.has(pageNumber)) {
-        setPageJumpStatus(`La página ${pageNumber} ya está lista.`, "is-success");
-        return;
-    }
-
-    if (renderingPages.has(pageNumber)) {
-        setPageJumpStatus(`La página ${pageNumber} todavía se está cargando.`, "is-warning");
-        return;
-    }
-
-    setPageJumpStatus(`La página ${pageNumber} aún no ha cargado. La estoy preparando.`, "is-warning");
-}
-
-function jumpToPage(pageNumber) {
-    if (!pdfDocument || !Number.isInteger(pageNumber)) {
-        setPageJumpStatus("Escribe un número de página válido.", "is-error");
-        return;
-    }
-
-    if (pageNumber < 1 || pageNumber > pdfDocument.numPages) {
+function jumpToPage(number) {
+    if (!pdfDocument || !Number.isInteger(number) || number < 1 || number > pdfDocument.numPages) {
         setPageJumpStatus(`Elige una página entre 1 y ${pdfDocument.numPages}.`, "is-error");
         return;
     }
-
-    const pageDiv = getPageElement(pageNumber);
-    if (!pageDiv) {
-        setPageJumpStatus(`La página ${pageNumber} todavía no está disponible en pantalla.`, "is-warning");
-        return;
-    }
-
-    activeJumpPage = pageNumber;
-    queuePageRender(pageNumber, pageDiv);
-    pageDiv.scrollIntoView({
-        behavior: "smooth",
-        block: "start"
-    });
-    updatePageJumpFeedback(pageNumber);
+    activeJumpPage = number;
+    setPageJumpStatus(`Preparando la página ${number}…`);
+    // Scroll directly: smooth scrolling would enqueue every intermediate page.
+    getPageElement(number).scrollIntoView({ behavior: "instant", block: "start" });
+    queuePageRender(number, true);
+    if (renderedPages.has(number)) setPageJumpStatus(`La página ${number} está lista.`, "is-success");
 }
 
-function queuePageRender(pageNumber, pageDiv) {
-    if (!pdfDocument || renderedPages.has(pageNumber) || renderingPages.has(pageNumber)) {
-        return;
-    }
-
-    renderingPages.add(pageNumber);
-    renderQueue = renderQueue.then(() => renderPage(pageNumber, pageDiv));
+function queuePageRender(number, priority = false) {
+    if (renderedPages.has(number) || renderingPage === number) return;
+    pendingPages.set(number, priority || pendingPages.get(number) || false);
+    // Batch observer notifications before selecting the closest visible page.
+    queueMicrotask(processRenderQueue);
 }
 
-async function renderPage(pageNumber, pageDiv) {
-    try {
-        const page = await pdfDocument.getPage(pageNumber);
-        const viewport = page.getViewport({
-            scale: renderScale
-        });
-        const canvas = document.createElement("canvas");
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-
-        const context = canvas.getContext("2d");
-        const loader = pageDiv.querySelector(".page-loader");
-
-        pageDiv.appendChild(canvas);
-
-        await page.render({
-            canvasContext: context,
-            viewport
-        }).promise;
-
-        page.cleanup();
-
-        if (loader && loader.parentNode) {
-            loader.parentNode.removeChild(loader);
-        }
-
-        pageDiv.classList.add("rendered");
-        createHotspots(pageDiv, pageNumber);
-        renderedPages.add(pageNumber);
-        if (activeJumpPage === pageNumber) {
-            setPageJumpStatus(`La página ${pageNumber} ya está lista.`, "is-success");
-        }
-    } catch (error) {
-        console.error(`Error rendering PDF page ${pageNumber}:`, error);
-        if (activeJumpPage === pageNumber) {
-            setPageJumpStatus(`No se pudo cargar la página ${pageNumber}.`, "is-error");
-        }
-    } finally {
-        renderingPages.delete(pageNumber);
-    }
-}
-
-function createHotspots(pageDiv, pageNumber) {
-    const pageInfo = hotspotsConfig.pages.find(p => p.page === pageNumber);
-    const hotspotStyle = {
-        ...defaultHotspotStyle,
-        ...(hotspotsConfig.hotspotStyle || {})
+async function processRenderQueue() {
+    if (renderingPage !== null || !pendingPages.size) return;
+    const distance = number => {
+        if (pendingPages.get(number)) return -1;
+        const rect = getPageElement(number).getBoundingClientRect();
+        return Math.max(0, -rect.bottom, rect.top - window.innerHeight);
     };
+    const number = [...pendingPages.keys()].sort((a, b) => distance(a) - distance(b))[0];
+    pendingPages.delete(number);
+    renderingPage = number;
+    await renderPage(number);
+    renderingPage = null;
+    trimPageCache();
+    // A resize during rendering needs a new canvas at the current width.
+    if (renderedPages.has(number) && Math.abs(renderedPages.get(number) - getPageElement(number).clientWidth) > 1) {
+        releasePage(number);
+        if (nearbyPages.has(number)) queuePageRender(number);
+    }
+    void processRenderQueue();
+}
 
-    if (!pageInfo) return;
-    pageInfo.hotspots.forEach(h => {
-        const zone = document.createElement("div");
+async function renderPage(number) {
+    const pageDiv = getPageElement(number);
+    let page;
+    let canvas;
+    pageDiv.classList.add("is-rendering");
+    try {
+        page = await pdfDocument.getPage(number);
+        const baseViewport = page.getViewport({ scale: 1 });
+        pageDiv.style.aspectRatio = `${baseViewport.width}/${baseViewport.height}`;
+        const width = pageDiv.clientWidth;
+        const density = Math.min(window.devicePixelRatio || 1, 1.5);
+        const scale = Math.min(width * density / baseViewport.width,
+            Math.sqrt(maxCanvasPixels / (baseViewport.width * baseViewport.height)));
+        const viewport = page.getViewport({ scale });
+        canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", `Contenido de la página ${number}`);
+        await page.render({ canvasContext: canvas.getContext("2d", { alpha: false }), viewport }).promise;
+        pageDiv.appendChild(canvas);
+        pageDiv.querySelector(".page-loader")?.remove();
+        pageDiv.classList.add("rendered");
+        pageDiv.setAttribute("aria-busy", "false");
+        renderedPages.set(number, width);
+        await hotspotsPromise;
+        createHotspots(pageDiv, number);
+        if (activeJumpPage === number) setPageJumpStatus(`La página ${number} está lista.`, "is-success");
+    } catch (error) {
+        console.error(`Error rendering PDF page ${number}:`, error);
+        if (canvas) { canvas.remove(); canvas.width = canvas.height = 0; }
+        renderedPages.delete(number);
+        pageDiv.setAttribute("aria-busy", "false");
+        const loader = pageDiv.querySelector(".page-loader") || createLoader(pageDiv);
+        loader.replaceChildren();
+        const message = document.createElement("span");
+        message.textContent = `No se pudo cargar la página ${number}.`;
+        const retry = document.createElement("button");
+        retry.className = "btn btn-primary";
+        retry.textContent = "Reintentar";
+        retry.addEventListener("click", () => {
+            loader.remove();
+            createLoader(pageDiv);
+            pageDiv.setAttribute("aria-busy", "true");
+            queuePageRender(number, true);
+        });
+        loader.append(message, retry);
+        if (activeJumpPage === number) setPageJumpStatus(message.textContent, "is-error");
+    } finally {
+        pageDiv.classList.remove("is-rendering");
+        page?.cleanup();
+    }
+}
 
+function releasePage(number) {
+    const pageDiv = getPageElement(number);
+    const canvas = pageDiv.querySelector("canvas");
+    if (canvas) { canvas.remove(); canvas.width = canvas.height = 0; }
+    pageDiv.querySelectorAll(".hotspot").forEach(zone => zone.remove());
+    pageDiv.classList.remove("rendered");
+    pageDiv.setAttribute("aria-busy", "true");
+    if (!pageDiv.querySelector(".page-loader")) createLoader(pageDiv);
+    renderedPages.delete(number);
+}
+
+function trimPageCache() {
+    for (const number of renderedPages.keys()) {
+        if (renderedPages.size <= maxCachedPages) break;
+        if (!nearbyPages.has(number) && number !== renderingPage) releasePage(number);
+    }
+}
+
+function createHotspots(pageDiv, number) {
+    for (const hotspot of hotspotsByPage.get(number) || []) {
+        const zone = document.createElement("button");
+        zone.type = "button";
         zone.className = "hotspot";
-        zone.style.left = (h.x * 100) + "%";
-        zone.style.top = (h.y * 100) + "%";
-        zone.style.width = (h.width * 100) + "%";
-        zone.style.height = (h.height * 100) + "%";
+        zone.setAttribute("aria-label", `Reproducir audio: ${hotspot.id.replaceAll("-", " ")}`);
+        zone.style.left = `${hotspot.x * 100}%`;
+        zone.style.top = `${hotspot.y * 100}%`;
+        zone.style.width = `${hotspot.width * 100}%`;
+        zone.style.height = `${hotspot.height * 100}%`;
         zone.style.border = hotspotStyle.visible ? hotspotStyle.border : "none";
         zone.style.background = hotspotStyle.visible ? hotspotStyle.background : "transparent";
-        zone.addEventListener("click", () => {
-            audioPlayer.play(h.audio);
-        });
+        zone.addEventListener("click", () => audioPlayer.play(hotspot.audio));
         pageDiv.appendChild(zone);
-    });
+    }
 }
 
-renderPDF();
+let resizeTimer;
+let lastWidth = container.clientWidth;
+new ResizeObserver(() => {
+    if (container.clientWidth === lastWidth) return;
+    lastWidth = container.clientWidth;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+        for (const number of [...renderedPages.keys()]) {
+            if (number !== renderingPage) releasePage(number);
+        }
+        for (const number of nearbyPages) queuePageRender(number);
+    }, 180);
+}).observe(container);
+
+renderPDF().catch(error => {
+    console.error("Error loading PDF:", error);
+    documentStatus.hidden = false;
+    documentStatus.textContent = "No se pudo abrir la guía. Comprueba tu conexión y recarga la página.";
+    setPageJumpStatus("Documento no disponible.", "is-error");
+});

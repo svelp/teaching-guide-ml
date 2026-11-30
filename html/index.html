@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="es">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Guía de enseñanza</title>
+    <title>Guía de enseñanza inicial de piano</title>
 
     <link rel="stylesheet" href="../css/style.css">
 </head>
@@ -12,9 +12,12 @@
 <body>
     <header class="hero">
         <nav class="topbar" aria-label="Navegación principal">
-            <div class="brand" aria-label="Marca de Guía de enseñanza">
-                <span class="brand-mark">GU</span>
-                <span>Guía de enseñanza</span>
+            <div class="brand" aria-label="Marca de Guía de enseñanza inicial de piano">
+                <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.6">
+                        <path d="M12 5v15M12 5C9 3 5 3 2 4v14c3-1 7-1 10 2 3-3 7-3 10-2V4c-3-1-7-1-10 1Z" />
+                    </svg></span>
+                <span>Guía didáctica para la iniciación al piano</span>
             </div>
             <div class="topbar-actions">
                 <span class="badge">Material didáctico</span>
@@ -23,11 +26,13 @@
         </nav>
 
         <div class="hero-content">
-            <span class="eyebrow">Aprendizaje visual y auditivo</span>
-            <h1>Una experiencia clara para explorar y aprender.</h1>
-            <p>Recorre el material con una interfaz sobria, audiovisual y fácil de usar.</p>
+            <span class="eyebrow">Recurso para el primer acercamiento al piano para niños.</span>
+            <h1>¡Mi aventura musical!</h1>
+            <p>Acompaña a tus estudiantes en sus primeros pasos al piano. Encuentra recursos visuales y auditivos para
+                preparar tus clases y enriquecer la enseñanza desde la primera nota.</p>
             <div class="hero-actions">
-                <a href="#pdf-content" class="btn btn-primary">Ver contenido</a>
+                <a href="#pdf-content" class="btn btn-primary">Explorar la guía</a>
+                <span class="hero-note">Recursos para acompañar tus clases</span>
             </div>
         </div>
     </header>
@@ -35,17 +40,19 @@
         <form id="page-jump-form" class="page-jump-form">
             <label class="page-jump-label" for="page-jump-input">Ir a página</label>
             <div class="page-jump-row">
-                <input id="page-jump-input" class="page-jump-input" type="number" min="1" step="1" inputmode="numeric" placeholder="1" disabled>
+                <input id="page-jump-input" class="page-jump-input" type="number" min="1" step="1" required
+                    inputmode="numeric" placeholder="1" disabled>
                 <button class="btn btn-primary page-jump-button" type="submit" disabled>Ir</button>
             </div>
             <p id="page-jump-status" class="page-jump-status" aria-live="polite">Cargando documento...</p>
         </form>
     </aside>
-    <main>
-        <div id="pdf-content"></div>
+    <main id="guide">
+        <div id="document-status" class="document-status" role="status">Preparando la guía…</div>
+        <div id="pdf-content" aria-label="Páginas de la guía"></div>
     </main>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-    <script src="../javascript/app.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script defer src="../javascript/app.js"></script>
 </body>
 
 </html>
