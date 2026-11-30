@@ -71,15 +71,36 @@ async function renderPDF() {
     if (!window.pdfjsLib) throw new Error("No se pudo cargar PDF.js.");
     pdfjsLib.GlobalWorkerOptions.workerSrc = `${pdfJsBase}pdf.worker.min.js`;
     // A stable URL permits HTTP caching. Range support must also be enabled on the server.
-    pdfDocument = await pdfjsLib.getDocument({
+    const loadingTask = pdfjsLib.getDocument({
         url: pdfUrl,
         disableAutoFetch: true,
         disableStream: true,
-        rangeChunkSize: 262144,
+        rangeChunkSize: 1048576,
         cMapUrl: `${pdfJsBase}cmaps/`,
         cMapPacked: true,
         standardFontDataUrl: `${pdfJsBase}standard_fonts/`
-    }).promise;
+    });
+    loadingTask.onProgress = ({ loaded, total }) => {
+        if (pdfDocument) return;
+        const megabytes = (loaded / 1024 / 1024).toFixed(1);
+        const progress = total > 0 ? ` (${Math.min(100, Math.round(loaded / total * 100))} %)` : "";
+        const message = `Cargando guía: ${megabytes} MB${progress}…`;
+        documentStatus.textContent = message;
+        setPageJumpStatus(message);
+    };
+    let loadTimer;
+    const loadTimeout = new Promise((_, reject) => {
+        loadTimer = setTimeout(() => {
+            reject(new Error("La carga del PDF excedió dos minutos."));
+            void loadingTask.destroy().catch(() => {});
+        }, 120000);
+    });
+    try {
+        pdfDocument = await Promise.race([loadingTask.promise, loadTimeout]);
+    } finally {
+        clearTimeout(loadTimer);
+    }
+    documentStatus.textContent = "Preparando las páginas de la guía…";
     const firstPage = await pdfDocument.getPage(1);
     const viewport = firstPage.getViewport({ scale: 1 });
     const fragment = document.createDocumentFragment();

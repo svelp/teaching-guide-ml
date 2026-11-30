@@ -1,0 +1,33 @@
+EMPAQUETADO PARA NETLIFY
+
+El paquete actual incluye una copia optimizada del PDF para web.
+El original config/guide.pdf se conserva intacto.
+
+PARA PUBLICAR
+Descomprime teaching-guide-ml-netlify.zip y arrastra la carpeta que contiene
+index.html a la zona de despliegue de tu sitio existente en Netlify.
+También puedes subir directamente la carpeta dist/.
+
+Alternativa mediante CLI, con Node.js/npm instalado:
+  npx netlify-cli login
+  npx netlify-cli deploy --dir=dist --prod
+Selecciona tu sitio existente para actualizarlo.
+
+PARA REGENERAR
+  python3 scripts/package-netlify.py
+Usa config/guide-web.pdf si existe; de lo contrario incluye el PDF original.
+
+Si modificas el PDF original, actualiza primero su copia web:
+  python3 -m pip install pymupdf
+  python3 scripts/optimize-guide.py
+  python3 scripts/package-netlify.py
+La copia web convierte cada página a una imagen de 120 dpi y calidad JPEG 78.
+Mantiene el número y las dimensiones de las páginas y las posiciones de audio.
+No conserva texto seleccionable ni gráficos vectoriales en la copia web.
+El visor ya muestra las páginas mediante canvas; el PDF original se conserva
+intacto para impresión o consulta. Se verifica la estructura y se renderiza
+una muestra de páginas antes de terminar.
+
+PDF.js se carga desde cdnjs y requiere conexión a Internet.
+No se necesitan dependencias para el empaquetado, solo para optimizar el PDF.
+Los dos PDF son locales y están ignorados por Git.

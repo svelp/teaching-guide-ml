@@ -1,4 +1,8 @@
-```gitignore
-# Ignorar el PDF de la guía
+# PDF local de la guía
 /config/guide.pdf
-```
+/config/guide-web.pdf
+/config/guide-web.tmp.pdf
+
+# Archivos generados para Netlify
+/dist/
+/teaching-guide-ml-netlify.zip
